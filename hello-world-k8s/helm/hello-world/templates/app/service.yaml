@@ -1,0 +1,28 @@
+# =============================================================================
+# service.yaml - Hello World
+# =============================================================================
+#
+# LESSON LEARNED: Every deployment NEEDS a Service!
+# We had Redis running but forgot to create a Service for it.
+# Result: Health check showed Redis as DOWN even though pod was running!
+#
+# Always verify after deploy:
+#   kubectl get svc -n apps
+#   kubectl get svc -n infra
+# =============================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello-world
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: hello-world
+spec:
+  selector:
+    app: hello-world
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: {{ .Values.service.port }}
+      protocol: TCP
+  type: {{ .Values.service.type }}

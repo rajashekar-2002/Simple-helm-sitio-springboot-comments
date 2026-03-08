@@ -1,0 +1,70 @@
+# =============================================================================
+# gateway.yaml - Istio Gateway + VirtualService
+# =============================================================================
+#
+# LESSON LEARNED - Gateway must be in istio-system namespace!
+# If Gateway is in 'apps' namespace, ingress gateway can't find it.
+# Always put Gateway in istio-system.
+#
+# LESSON LEARNED - VirtualService destination must use FULL FQDN!
+# WRONG:   host: hello-world
+# CORRECT: host: hello-world.apps.svc.cluster.local
+#
+# Short names only resolve within the same namespace.
+# Istio ingress gateway is in istio-system, so it needs the full DNS.
+#
+# LESSON LEARNED - Always set timeout for long-running connections!
+# Default Istio timeout is 15s which breaks WebSocket/SSE connections.
+# =============================================================================
+{{- if .Values.gateway.enabled }}
+apiVersion: networking.istio.io/v1alpha3
+kind: Gateway
+metadata:
+  name: hello-world-gateway
+  # LESSON LEARNED: Gateway MUST be in istio-system!
+  namespace: istio-system
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts:
+        - {{ .Values.gateway.host | quote }}
+---
+apiVersion: networking.istio.io/v1alpha3
+kind: VirtualService
+metadata:
+  name: hello-world-vs
+  # LESSON LEARNED: VirtualService should also be in istio-system
+  # when routing from ingress gateway to cross-namespace services
+  namespace: istio-system
+spec:
+  hosts:
+    - {{ .Values.gateway.host | quote }}
+  gateways:
+    - hello-world-gateway
+  http:
+    - match:
+        - uri:
+            prefix: /api
+      route:
+        - destination:
+            # LESSON LEARNED: Must use FULL FQDN here!
+            # hello-world alone won't resolve from istio-system namespace
+            host: hello-world.{{ .Values.namespace }}.svc.cluster.local
+            port:
+              number: {{ .Values.service.port }}
+      # LESSON LEARNED: Set timeout - default 15s breaks long connections!
+      timeout: {{ .Values.gateway.timeout }}
+    - match:
+        - uri:
+            prefix: /actuator
+      route:
+        - destination:
+            host: hello-world.{{ .Values.namespace }}.svc.cluster.local
+            port:
+              number: {{ .Values.service.port }}
+{{- end }}

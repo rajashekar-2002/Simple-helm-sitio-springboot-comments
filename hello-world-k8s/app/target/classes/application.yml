@@ -1,0 +1,68 @@
+# =============================================================================
+# application.yml - Hello World Spring Boot
+# =============================================================================
+#
+# LESSON LEARNED - Environment Variable Mapping:
+# Spring Boot maps env vars to properties using relaxed binding:
+#   APP_NAME         → app.name
+#   APP_VERSION      → app.version
+#   APP_ENVIRONMENT  → app.environment
+#   POD_NAME         → pod.name
+#   POD_NAMESPACE    → pod.namespace
+#
+# Always provide sensible defaults for local development.
+# In K8s, these are overridden by env vars in deployment.yaml
+# =============================================================================
+
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: ${APP_NAME:hello-world}
+
+# =============================================================================
+# Actuator Configuration
+# LESSON LEARNED: Always expose /actuator/health for K8s probes!
+# Without spring-boot-starter-actuator in pom.xml AND this config,
+# health probes return 404 → CrashLoopBackOff!
+# =============================================================================
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    export:
+      prometheus:
+        enabled: true  # Enables /actuator/prometheus for Prometheus scraping
+
+# =============================================================================
+# App custom properties
+# =============================================================================
+app:
+  name: ${APP_NAME:hello-world}
+  version: ${APP_VERSION:1.0.0}
+  environment: ${APP_ENVIRONMENT:local}
+
+# =============================================================================
+# Pod info - injected via Kubernetes Downward API in deployment.yaml
+# LESSON LEARNED: Use Downward API to inject pod name/namespace
+# This is crucial for debugging which pod is serving traffic!
+# =============================================================================
+pod:
+  name: ${POD_NAME:unknown}
+  namespace: ${POD_NAMESPACE:unknown}
+
+# =============================================================================
+# Logging
+# LESSON LEARNED: Set appropriate log levels.
+# DEBUG is too noisy in production, INFO is ideal.
+# =============================================================================
+logging:
+  level:
+    com.example.helloworld: INFO
+    org.springframework: WARN

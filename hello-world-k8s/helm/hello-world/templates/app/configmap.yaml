@@ -1,0 +1,23 @@
+# =============================================================================
+# configmap.yaml - Hello World
+# =============================================================================
+#
+# LESSON LEARNED: Use ConfigMaps for non-sensitive configuration.
+# Use Secrets for sensitive data (passwords, tokens).
+#
+# LESSON LEARNED: When using cross-namespace services,
+# ALWAYS use full K8s DNS format:
+#   <service-name>.<namespace>.svc.cluster.local
+#
+# SHORT names like 'redis' or 'kafka' only work within the SAME namespace!
+# Docker Compose hostnames DO NOT work in K8s!
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hello-world-config
+  namespace: {{ .Values.namespace }}
+data:
+  APP_NAME: {{ .Values.app.name | quote }}
+  APP_VERSION: {{ .Values.app.version | quote }}
+  APP_ENVIRONMENT: {{ .Values.app.environment | quote }}

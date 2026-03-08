@@ -1,0 +1,30 @@
+# =============================================================================
+# peer-authentication.yaml - Istio mTLS Policy
+# =============================================================================
+#
+# LESSON LEARNED - Cross-namespace traffic blocked by Istio mTLS!
+#
+# After enabling Istio sidecar injection, pods in 'apps' namespace
+# couldn't talk to pods in 'infra' namespace.
+# Kafka consumers kept disconnecting with:
+#   "Bootstrap broker disconnected"
+#
+# Root cause: Istio STRICT mTLS mode requires all traffic to use mTLS.
+# But some services don't support mTLS (plain TCP like Kafka, Redis).
+#
+# Fix: Set PERMISSIVE mode which accepts both mTLS AND plain text traffic.
+#
+# PERMISSIVE = accepts both mTLS and plain TCP  ← use during migration
+# STRICT     = only accepts mTLS               ← use when all services support it
+# DISABLE    = no mTLS at all                  ← not recommended
+# =============================================================================
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: {{ .Values.namespace }}
+spec:
+  mtls:
+    # LESSON LEARNED: Use PERMISSIVE during initial Istio setup!
+    # Change to STRICT only after verifying all services communicate correctly
+    mode: PERMISSIVE

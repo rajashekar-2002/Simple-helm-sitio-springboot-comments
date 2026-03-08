@@ -1,0 +1,15 @@
+apiVersion: v2
+name: hello-world
+description: |
+  Production-grade Hello World Helm Chart
+  Includes: K8s best practices, Istio service mesh, Observability
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+maintainers:
+  - name: rajashekar
+keywords:
+  - hello-world
+  - spring-boot
+  - kubernetes
+  - istio

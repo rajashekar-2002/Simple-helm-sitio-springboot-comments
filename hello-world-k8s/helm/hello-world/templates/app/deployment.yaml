@@ -1,0 +1,154 @@
+# =============================================================================
+# deployment.yaml - Hello World
+# =============================================================================
+#
+# LESSON LEARNED - Key deployment best practices applied here:
+# 1. Always set resource requests AND limits
+# 2. Always use startupProbe for slow-starting apps (Spring Boot!)
+# 3. Disable Istio probe rewriting with annotations
+# 4. Use Downward API to inject pod name/namespace
+# 5. Never hardcode config - use env vars
+# 6. Use specific image tags, not 'latest'
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-world
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: hello-world
+    version: {{ .Values.app.version }}
+    # LESSON LEARNED: Always add labels for easy filtering
+    # kubectl get pods -l app=hello-world
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: hello-world
+  # LESSON LEARNED: RollingUpdate strategy ensures zero downtime deployments
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1        # Create 1 extra pod during update
+      maxUnavailable: 0  # Never take pods down before new ones are ready
+  template:
+    metadata:
+      labels:
+        app: hello-world
+        version: {{ .Values.app.version }}
+      annotations:
+        # =================================================================
+        # LESSON LEARNED - CRITICAL Istio annotations!
+        # Without these, Istio rewrites probes through port 15020
+        # causing HTTP 500 errors and killing pods!
+        # =================================================================
+        {{- if .Values.istio.enabled }}
+        sidecar.istio.io/rewriteAppHTTPProbers: {{ .Values.istio.annotations.rewriteAppHTTPProbers | quote }}
+        proxy.istio.io/config: '{"holdApplicationUntilProxyStarts": {{ .Values.istio.annotations.holdApplicationUntilProxyStarts }}}'
+        {{- end }}
+        # Force pod restart when configmap changes
+        # kubectl rollout restart deployment/hello-world
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      # LESSON LEARNED: Always use terminationGracePeriodSeconds
+      # Gives app time to finish in-flight requests before shutdown
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: hello-world
+          # LESSON LEARNED: Use specific tags not 'latest'!
+          # 'latest' causes unpredictable behavior during rollouts
+          image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.service.port }}
+              name: http
+          env:
+            # App configuration from values.yaml
+            - name: APP_NAME
+              value: {{ .Values.app.name | quote }}
+            - name: APP_VERSION
+              value: {{ .Values.app.version | quote }}
+            - name: APP_ENVIRONMENT
+              value: {{ .Values.app.environment | quote }}
+            - name: SERVER_PORT
+              value: {{ .Values.service.port | quote }}
+
+            # =============================================================
+            # LESSON LEARNED - Kubernetes Downward API
+            # Inject pod name and namespace into the container.
+            # Extremely useful for debugging:
+            # - Know which pod served a request
+            # - Know which namespace you're in
+            # Without this, debugging multi-replica deployments is hard!
+            # =============================================================
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+
+          # =============================================================
+          # LESSON LEARNED - Resource Management
+          # ALWAYS set both requests and limits!
+          #
+          # requests: minimum guaranteed resources
+          # limits: maximum allowed resources
+          #
+          # Without limits on a 3.6GB machine:
+          # Spring Boot apps consumed all RAM → OOMKilled → CrashLoop!
+          # =============================================================
+          resources:
+            requests:
+              memory: {{ .Values.resources.requests.memory | quote }}
+              cpu: {{ .Values.resources.requests.cpu | quote }}
+            limits:
+              memory: {{ .Values.resources.limits.memory | quote }}
+              cpu: {{ .Values.resources.limits.cpu | quote }}
+
+          # =============================================================
+          # LESSON LEARNED - Health Probes (Most Common Source of Issues!)
+          #
+          # Spring Boot takes 30-120 seconds to start.
+          # Without startupProbe, liveness probe fires too early
+          # and kills the pod before it finishes starting!
+          #
+          # THE CORRECT ORDER:
+          # 1. startupProbe  → gives app time to start (up to 300s)
+          # 2. livenessProbe → restarts if app hangs (fires after startup)
+          # 3. readinessProbe → controls traffic routing (fires after startup)
+          #
+          # Using tcpSocket instead of httpGet:
+          # httpGet requires actuator AND correct path
+          # tcpSocket just checks if port is open - simpler and more reliable
+          # =============================================================
+
+          # startupProbe: gives app 300s (30 * 10s) to start
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: {{ .Values.service.port }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+
+          # livenessProbe: restarts pod if app becomes unresponsive
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: {{ .Values.service.port }}
+            initialDelaySeconds: {{ .Values.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+
+          # readinessProbe: removes pod from LB if not ready to serve traffic
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: {{ .Values.service.port }}
+            initialDelaySeconds: {{ .Values.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}

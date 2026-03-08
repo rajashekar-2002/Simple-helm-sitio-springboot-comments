@@ -1,0 +1,138 @@
+# =============================================================================
+# values.yaml - Hello World Helm Chart
+# =============================================================================
+# All configurable values are defined here.
+# Override with: helm install hello-world . --set key=value
+# Or: helm install hello-world . -f custom-values.yaml
+# =============================================================================
+
+# =============================================================================
+# Namespace configuration
+# LESSON LEARNED: Always use separate namespaces for apps and infra!
+# Mixing them makes debugging and access control harder.
+# =============================================================================
+namespace: apps
+
+# =============================================================================
+# Image configuration
+# LESSON LEARNED: Never use 'latest' tag in production!
+# Always use specific version tags for reproducible deployments.
+# 'latest' makes it impossible to know which version is running
+# and can cause unexpected behavior during rollouts.
+# =============================================================================
+image:
+  repository: rajashekarganiger2002/hello-world
+  tag: "1.0.0"           # NEVER use 'latest' in production!
+  pullPolicy: IfNotPresent  # Use Always if using mutable tags like 'latest'
+
+# =============================================================================
+# Replica configuration
+# =============================================================================
+replicaCount: 2  # Run 2 replicas for high availability
+
+# =============================================================================
+# Application configuration
+# These are passed as env vars to the container.
+# LESSON LEARNED: Use env vars for all configuration - never hardcode!
+# =============================================================================
+app:
+  name: hello-world
+  version: "1.0.0"
+  environment: production
+
+# =============================================================================
+# Service configuration
+# =============================================================================
+service:
+  type: ClusterIP
+  port: 8080
+
+# =============================================================================
+# Resource configuration
+# LESSON LEARNED: Always set resource requests AND limits!
+# Without requests: pod may be scheduled on overloaded node
+# Without limits: one pod can consume all node resources
+# We ran into OOM issues on 3.6GB RAM machine - always tune these!
+# =============================================================================
+resources:
+  requests:
+    memory: "256Mi"
+    cpu: "100m"
+  limits:
+    memory: "512Mi"
+    cpu: "300m"
+
+# =============================================================================
+# Probe configuration
+# LESSON LEARNED: This is the #1 cause of CrashLoopBackOff in K8s!
+#
+# Spring Boot takes 30-120 seconds to start.
+# If probes fire too early → pod gets killed → CrashLoopBackOff loop!
+#
+# Use startupProbe to protect slow-starting apps:
+# - startupProbe gives the app time to boot (failureThreshold * periodSeconds)
+# - Only after startupProbe succeeds do liveness/readiness probes start
+#
+# Order of probe execution:
+# startupProbe → (passes) → livenessProbe + readinessProbe
+# =============================================================================
+probes:
+  startup:
+    # Gives app 300 seconds (30 * 10s) to start
+    # LESSON LEARNED: Always use startupProbe for Spring Boot!
+    failureThreshold: 30
+    periodSeconds: 10
+
+  liveness:
+    # Restarts pod if app becomes unresponsive
+    initialDelaySeconds: 10  # After startupProbe passes
+    periodSeconds: 20
+    timeoutSeconds: 10
+    failureThreshold: 3
+
+  readiness:
+    # Removes pod from load balancer if not ready
+    initialDelaySeconds: 10  # After startupProbe passes
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+# =============================================================================
+# Istio configuration
+# LESSON LEARNED: These annotations are REQUIRED when using Istio!
+#
+# sidecar.istio.io/rewriteAppHTTPProbers: "false"
+#   → Prevents Istio from rewriting health probes through port 15020
+#   → Without this, probes get 500 errors and pod gets killed
+#
+# proxy.istio.io/config: holdApplicationUntilProxyStarts
+#   → Ensures Istio proxy starts before app starts
+#   → Without this, app tries to connect to services before proxy is ready
+# =============================================================================
+istio:
+  enabled: true
+  annotations:
+    rewriteAppHTTPProbers: "false"
+    holdApplicationUntilProxyStarts: true
+
+# =============================================================================
+# Ingress/Gateway configuration
+# LESSON LEARNED: Gateway must be in istio-system namespace!
+# VirtualService must use full FQDN for destination host:
+#   hello-world.apps.svc.cluster.local  ← CORRECT
+#   hello-world                          ← WRONG! Only works in same namespace
+# =============================================================================
+gateway:
+  enabled: true
+  host: "*"
+  timeout: 300s  # Important for WebSocket connections!
+
+# =============================================================================
+# Autoscaling (HPA)
+# Best practice: Enable HPA for production workloads
+# =============================================================================
+autoscaling:
+  enabled: false  # Enable in production
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
